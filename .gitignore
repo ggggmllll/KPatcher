@@ -1,0 +1,9 @@
+# 构建输出
+out/
+build/
+
+# Visual Studio
+.vs/
+
+# LIEF 构建产物（LIEF 本体是 submodule，由 git 跟踪，这里只忽略它的构建结果）
+LIEF/build/
