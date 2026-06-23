@@ -10,8 +10,9 @@ enum : uint16_t { ET_REL = 1 };
 enum : uint32_t { EV_CURRENT = 1 };
 enum : uint32_t {
   SHT_NULL = 0, SHT_PROGBITS = 1, SHT_SYMTAB = 2, SHT_STRTAB = 3,
-  SHT_RELA = 4, SHT_REL = 9, SHT_NOBITS = 8
+  SHT_RELA = 4, SHT_NOTE = 7, SHT_NOBITS = 8, SHT_REL = 9
 };
+enum : uint32_t { NT_GNU_BUILD_ID = 3 };
 enum : uint64_t { SHF_WRITE = 0x1, SHF_ALLOC = 0x2, SHF_EXECINSTR = 0x4, SHF_INFO_LINK = 0x40 };
 enum : uint8_t { ELFCLASS32 = 1, ELFCLASS64 = 2 };
 enum : uint8_t { ELFDATA2LSB = 1, ELFDATA2MSB = 2 };
@@ -162,6 +163,33 @@ static bool write_elf(const ElfConversionContext& ctx,
     o.data      = sec.content;
     o.has_content = (sec.type != SHT_NOBITS);
     out.push_back(std::move(o));
+  }
+
+  // .note.gnu.build-id — SHF_ALLOC SHT_NOTE.
+  // KPatcher-produced .ko otherwise has no allocated NOTE section. On
+  // MediaTek kernels, mrdump walks .note.gnu.build-id at module load and
+  // null-derefs when it is absent → hang/crash on insmod. Emit a standard
+  // GNU build-id note (namesz=4, descsz=20, type=NT_GNU_BUILD_ID) so the
+  // section exists and is loaded into module core memory.
+  {
+    static const uint8_t bid[20] = {
+        'k','p','m','_','l','o','a','d','e','r','_','t','p','l','_',
+        'b','i','d','\0','\0'
+    };
+    std::vector<uint8_t> note(36, 0);
+    uint32_t hdr32[3] = { 4u, 20u, NT_GNU_BUILD_ID };
+    std::memcpy(note.data(), hdr32, 12);
+    std::memcpy(note.data() + 12, "GNU\0", 4);
+    std::memcpy(note.data() + 16, bid, 20);
+    OutSec n;
+    n.name      = ".note.gnu.build-id";
+    n.type      = SHT_NOTE;
+    n.flags     = SHF_ALLOC;
+    n.size      = note.size();
+    n.addralign = 4;
+    n.data      = std::move(note);
+    n.has_content = true;
+    out.push_back(std::move(n));
   }
 
   // symtab — do NOT set SHF_ALLOC: it is only needed during loading,
