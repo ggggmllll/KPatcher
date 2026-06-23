@@ -509,8 +509,21 @@ std::vector<uint8_t> ElfConverter::generate_modinfo(const std::string& name,
   if (!license.empty()) {
     append_field("license", license);
   }
-  // 128-char placeholder gives enough room for any real vermagic string
-  append_field("vermagic", "6.1.118-android14-11-gab0eee866e3b-mi SMP preempt mod_unload modversions aarch64");
+  // vermagic: reserve a large NUL-padded value field so fixup_ko can write
+  // any real vermagic (often longer than this placeholder) WITHOUT
+  // truncating the trailing "aarch64" token. Android's module loader
+  // relaxes the version-number part of vermagic but still validates that
+  // arch suffix, so losing it -> ENOEXEC. fixup_ko sizes its writable slot
+  // by scanning the NUL run after the value, hence the explicit padding.
+  {
+    const std::string vm =
+        "6.1.118-android14-11-gab0eee866e3b-mi SMP preempt mod_unload modversions aarch64";
+    modinfo += "vermagic=" + vm;
+    modinfo += '\0';
+    /* extra NUL padding -> total value-field room >= 128 bytes */
+    size_t room = vm.size() + 1;
+    while (room < 128) { modinfo += '\0'; ++room; }
+  }
   append_field("init", "init_module");
   append_field("cleanup", "cleanup_module");
   for (const auto& ns : import_ns) {
